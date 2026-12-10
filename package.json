@@ -1,0 +1,16 @@
+{
+  "name": "agy-hakimipara-mods",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AGY哈基米控制台 (agy-hakimipara) 社区插件市场独立模块仓库",
+  "type": "module",
+  "engines": {
+    "node": ">=22.2.0"
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "pack": "node scripts/pack.mjs",
+    "catalog": "node scripts/catalog.mjs"
+  },
+  "license": "MIT"
+}
