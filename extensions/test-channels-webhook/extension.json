@@ -1,0 +1,21 @@
+{
+  "id": "test-channels-webhook",
+  "name": "Webhook 入口（仅测试用）",
+  "version": "1.0.0",
+  "description": "【仅测试用】接收外部自动化系统事件推送的测试占位插件。",
+  "module": "channels",
+  "capsuleId": "plg-channels-webhook",
+  "capsuleLabel": "Webhook 入口",
+  "tags": [
+    "仅测试用",
+    "接入与频道",
+    "占位测试"
+  ],
+  "author": "HAKIMI☆PARA Preview",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "3.2.0",
+  "requires": [],
+  "capabilities": [],
+  "entry": "index.mjs"
+}

@@ -1,0 +1,21 @@
+{
+  "id": "test-daily-mood",
+  "name": "心情曲线（仅测试用）",
+  "version": "1.0.0",
+  "description": "【仅测试用】记录猫猫当日情绪波动与状态曲线的测试占位插件。",
+  "module": "daily",
+  "capsuleId": "plg-daily-mood",
+  "capsuleLabel": "心情曲线",
+  "tags": [
+    "仅测试用",
+    "日常工作台",
+    "占位测试"
+  ],
+  "author": "HAKIMI☆PARA Preview",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "3.2.0",
+  "requires": [],
+  "capabilities": [],
+  "entry": "index.mjs"
+}

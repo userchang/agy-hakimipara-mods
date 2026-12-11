@@ -1,0 +1,21 @@
+{
+  "id": "test-behavior-meme",
+  "name": "接梗雷达（仅测试用）",
+  "version": "1.0.0",
+  "description": "【仅测试用】识别热门梗句与上下文反差并辅助接梗的测试占位插件。",
+  "module": "behavior",
+  "capsuleId": "plg-behavior-meme",
+  "capsuleLabel": "接梗雷达",
+  "tags": [
+    "仅测试用",
+    "聊天行为",
+    "占位测试"
+  ],
+  "author": "HAKIMI☆PARA Preview",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "3.2.0",
+  "requires": [],
+  "capabilities": [],
+  "entry": "index.mjs"
+}

@@ -1,0 +1,21 @@
+{
+  "id": "test-daily-notes",
+  "name": "快捷便签（仅测试用）",
+  "version": "1.0.0",
+  "description": "【仅测试用】随时记录临时灵感与工作台备忘的测试占位插件。",
+  "module": "daily",
+  "capsuleId": "plg-daily-notes",
+  "capsuleLabel": "快捷便签",
+  "tags": [
+    "仅测试用",
+    "日常工作台",
+    "占位测试"
+  ],
+  "author": "HAKIMI☆PARA Preview",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "3.2.0",
+  "requires": [],
+  "capabilities": [],
+  "entry": "index.mjs"
+}

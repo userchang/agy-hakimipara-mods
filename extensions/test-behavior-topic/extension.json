@@ -1,0 +1,21 @@
+{
+  "id": "test-behavior-topic",
+  "name": "破冰话题（仅测试用）",
+  "version": "1.0.0",
+  "description": "【仅测试用】冷场时根据群友兴趣自动挑选开场话题的测试占位插件。",
+  "module": "behavior",
+  "capsuleId": "plg-behavior-topic",
+  "capsuleLabel": "破冰话题",
+  "tags": [
+    "仅测试用",
+    "聊天行为",
+    "占位测试"
+  ],
+  "author": "HAKIMI☆PARA Preview",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "3.2.0",
+  "requires": [],
+  "capabilities": [],
+  "entry": "index.mjs"
+}

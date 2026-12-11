@@ -1,0 +1,21 @@
+{
+  "id": "test-daily-brief",
+  "name": "晨报速览（仅测试用）",
+  "version": "1.0.0",
+  "description": "【仅测试用】每日汇总群聊热点、待办与活跃动态的测试占位插件。",
+  "module": "daily",
+  "capsuleId": "plg-daily-brief",
+  "capsuleLabel": "晨报速览",
+  "tags": [
+    "仅测试用",
+    "日常工作台",
+    "占位测试"
+  ],
+  "author": "HAKIMI☆PARA Preview",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "3.2.0",
+  "requires": [],
+  "capabilities": [],
+  "entry": "index.mjs"
+}

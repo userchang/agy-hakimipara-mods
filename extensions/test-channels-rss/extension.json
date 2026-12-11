@@ -1,0 +1,21 @@
+{
+  "id": "test-channels-rss",
+  "name": "RSS 订阅源（仅测试用）",
+  "version": "1.0.0",
+  "description": "【仅测试用】聚合博客、新闻与更新推送的测试占位插件。",
+  "module": "channels",
+  "capsuleId": "plg-channels-rss",
+  "capsuleLabel": "RSS 订阅源",
+  "tags": [
+    "仅测试用",
+    "接入与频道",
+    "占位测试"
+  ],
+  "author": "HAKIMI☆PARA Preview",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "3.2.0",
+  "requires": [],
+  "capabilities": [],
+  "entry": "index.mjs"
+}

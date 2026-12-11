@@ -1,0 +1,21 @@
+{
+  "id": "test-behavior-rhythm",
+  "name": "节奏温控（仅测试用）",
+  "version": "1.0.0",
+  "description": "【仅测试用】按群聊冷热动态调节插话间隔与回复节奏的测试占位插件。",
+  "module": "behavior",
+  "capsuleId": "plg-behavior-rhythm",
+  "capsuleLabel": "节奏温控",
+  "tags": [
+    "仅测试用",
+    "聊天行为",
+    "占位测试"
+  ],
+  "author": "HAKIMI☆PARA Preview",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "3.2.0",
+  "requires": [],
+  "capabilities": [],
+  "entry": "index.mjs"
+}

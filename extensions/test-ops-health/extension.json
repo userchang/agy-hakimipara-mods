@@ -1,0 +1,21 @@
+{
+  "id": "test-ops-health",
+  "name": "巡检探针（仅测试用）",
+  "version": "1.0.0",
+  "description": "【仅测试用】定时探测网关延迟、模型响应与队列积压的测试占位插件。",
+  "module": "ops",
+  "capsuleId": "plg-ops-health",
+  "capsuleLabel": "巡检探针",
+  "tags": [
+    "仅测试用",
+    "管理与运维",
+    "占位测试"
+  ],
+  "author": "HAKIMI☆PARA Preview",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "3.2.0",
+  "requires": [],
+  "capabilities": [],
+  "entry": "index.mjs"
+}

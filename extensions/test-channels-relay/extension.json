@@ -1,0 +1,21 @@
+{
+  "id": "test-channels-relay",
+  "name": "跨群中继（仅测试用）",
+  "version": "1.0.0",
+  "description": "【仅测试用】用于测试多频道与跨群消息中继归类的占位插件。",
+  "module": "channels",
+  "capsuleId": "plg-channels-relay",
+  "capsuleLabel": "跨群中继",
+  "tags": [
+    "仅测试用",
+    "接入与频道",
+    "占位测试"
+  ],
+  "author": "HAKIMI☆PARA Preview",
+  "license": "MIT",
+  "api": 1,
+  "minPluginVersion": "3.2.0",
+  "requires": [],
+  "capabilities": [],
+  "entry": "index.mjs"
+}
