@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-11T15:10:25.015Z",
+  "generatedAt": "2026-12-11T15:44:12.323Z",
   "assetsBase": "https://github.com/userchang/agy-hakimipara-mods/releases/download/",
   "modules": [
     {
@@ -60,8 +60,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-behavior-meme-v1.0.0/test-behavior-meme-v1.0.0.zip",
-      "sha256": "65ff284ce77417fa796218ae40dfbe80d43713e2674518fc1df0f15a3e5f78d5",
-      "sizeBytes": 2274,
+      "sha256": "4aa233492d3b394ea978e7f65adf11346ff83d6b706ac7b54899536f3f8429a5",
+      "sizeBytes": 2249,
       "publishedAt": "2026-12-11"
     },
     {
@@ -85,8 +85,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-behavior-rhythm-v1.0.0/test-behavior-rhythm-v1.0.0.zip",
-      "sha256": "c4711c63fd07457118a226bec81195b63245b6babb01dc51e0566033e8b107d3",
-      "sizeBytes": 2287,
+      "sha256": "29b6c9c3a2195b28ae712e69b8e0cc74ca1f80c9a014b43a307e47b9eda5b20f",
+      "sizeBytes": 2262,
       "publishedAt": "2026-12-11"
     },
     {
@@ -110,8 +110,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-behavior-topic-v1.0.0/test-behavior-topic-v1.0.0.zip",
-      "sha256": "3d889b5ecdb87536af811efadb588efad420e50a3734db005032ac4434cda855",
-      "sizeBytes": 2279,
+      "sha256": "ead8b5902cb8a3d8933b6b02c160cb71bd753ce615fadaed343df18cc5e5ad26",
+      "sizeBytes": 2254,
       "publishedAt": "2026-12-11"
     },
     {
@@ -135,8 +135,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-channels-relay-v1.0.0/test-channels-relay-v1.0.0.zip",
-      "sha256": "7553057c5f93ac82711cf9024d0a22395ae3207ce385f1f1e50fbd20dc7281e9",
-      "sizeBytes": 2230,
+      "sha256": "5caba6ef61bbc90487ad93c910f5ef41a4f35ff9e0b25b494ae19a86b0b6c273",
+      "sizeBytes": 2207,
       "publishedAt": "2026-12-11"
     },
     {
@@ -160,8 +160,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-channels-rss-v1.0.0/test-channels-rss-v1.0.0.zip",
-      "sha256": "6ab5bee29763c9f162f30b772dc261a14cf747b1d4b70ac35b52afccc991ecf2",
-      "sizeBytes": 2244,
+      "sha256": "3bda216c2381249b4e65eca6db047f2671aba59bb61c245f401bc367a9bd1a52",
+      "sizeBytes": 2223,
       "publishedAt": "2026-12-11"
     },
     {
@@ -185,8 +185,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-channels-webhook-v1.0.0/test-channels-webhook-v1.0.0.zip",
-      "sha256": "aee356d2589e3b9ce2b69d6c5457bb1484e97e12ea1828e88d0f48e01ad3b5c0",
-      "sizeBytes": 2258,
+      "sha256": "0481bafbe7795492d1746372813d00e29572c1b86e53f26da211f22dc49ec850",
+      "sizeBytes": 2235,
       "publishedAt": "2026-12-11"
     },
     {
@@ -210,8 +210,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-daily-brief-v1.0.0/test-daily-brief-v1.0.0.zip",
-      "sha256": "25a19d6f1bbedde551d6e714d42230d70ef19409ac24805eb821404383706f1e",
-      "sizeBytes": 2267,
+      "sha256": "963110a62a5c9272b76b81656ae84c2936c90835940e9da1bf6465ce0c91a3ef",
+      "sizeBytes": 2243,
       "publishedAt": "2026-12-11"
     },
     {
@@ -235,8 +235,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-daily-mood-v1.0.0/test-daily-mood-v1.0.0.zip",
-      "sha256": "8b930a03d453778c2a4b8127cfb833f9e7065ea4dee0f89ce5cc113e53e1747e",
-      "sizeBytes": 2253,
+      "sha256": "cbe54de5854769f321d4ed9afb68e140d47ba73218448b4baf8b75d1b2939996",
+      "sizeBytes": 2228,
       "publishedAt": "2026-12-11"
     },
     {
@@ -260,8 +260,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-daily-notes-v1.0.0/test-daily-notes-v1.0.0.zip",
-      "sha256": "12be50d01c6360228c6f05ffaae44638eb60b109f4ea6df7588063101a8fb5d2",
-      "sizeBytes": 2246,
+      "sha256": "8bda9d71443c3f4942431788c21ff2e6d082d3b25c446b97bb2f4c8a9ce84780",
+      "sizeBytes": 2223,
       "publishedAt": "2026-12-11"
     },
     {
@@ -285,8 +285,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-ops-audit-v1.0.0/test-ops-audit-v1.0.0.zip",
-      "sha256": "a9280d3f91d0a6e81a958a790264393e315e8cccdc2e6ee7353f016c8812575c",
-      "sizeBytes": 2259,
+      "sha256": "1115ad680814e28075f6cc9f8241ef5fe5683a72935ba92a072cc14a332e5e2c",
+      "sizeBytes": 2236,
       "publishedAt": "2026-12-11"
     },
     {
@@ -310,8 +310,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-ops-backup-v1.0.0/test-ops-backup-v1.0.0.zip",
-      "sha256": "6816f5c7e2eb78247fc115a7122fc7e59621114b5c75893811195ef5b2969e70",
-      "sizeBytes": 2243,
+      "sha256": "0a5ad07e4054537fa98bc151906c80302d8cb87449be9732fcf73149518f9996",
+      "sizeBytes": 2218,
       "publishedAt": "2026-12-11"
     },
     {
@@ -335,8 +335,8 @@
       "requires": [],
       "capabilities": [],
       "path": "test-ops-health-v1.0.0/test-ops-health-v1.0.0.zip",
-      "sha256": "84d5608c1e5d9972c18f57ebcfb0b8838564f9af97fef973e00f32b247f7c549",
-      "sizeBytes": 2278,
+      "sha256": "65112b2140b5d6d58e3a55f8f7c28da972ca04b55f0e8d0969432afed20d5969",
+      "sizeBytes": 2253,
       "publishedAt": "2026-12-11"
     }
   ],
