@@ -1,7 +1,24 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  compileScoreToMidiFile,
+  extractScoreBlock,
+  getBuiltInPresetScore,
+  parseScorePayload,
+  sanitizeTrackSlug,
+  SCORE_PROMPT_RULE_SNIPPET,
+} from './midi-engine.mjs';
+import {
+  deliverAudioViaOneBot,
+  isAllowedOneBotUrl,
+  parseSessionTarget,
+  renderMidiToAudio,
+  sendOneBotText,
+  testOneBotLogin,
+} from './renderer.mjs';
 import { extractZipBuffer } from './unzip.mjs';
 
 const AUDIO_EXTS = ['.mp3', '.wav', '.ogg', '.flac'];
@@ -15,6 +32,30 @@ const OFFICIAL_URLS = {
   uvDocs: 'https://docs.astral.sh/uv/getting-started/installation/',
   ffmpegDocs: 'https://ffmpeg.org/download.html',
 };
+
+const sessionContextCache = new Map(); // sessionKey -> { isOwner, kind, id, userId, at }
+const processedScoreHashes = new Map(); // sha256 -> timestamp
+const deliveryTimestamps = [];
+let renderQueue = Promise.resolve();
+
+function enqueueBackgroundTask(fn) {
+  const next = renderQueue.then(fn, fn);
+  renderQueue = next.catch(() => {});
+  return next;
+}
+
+function canDeliverUnderRateLimit(maxPerHour) {
+  const limit = Math.max(1, Math.min(30, Number(maxPerHour) || 6));
+  const cutoff = Date.now() - 3600_000;
+  while (deliveryTimestamps.length > 0 && deliveryTimestamps[0] < cutoff) {
+    deliveryTimestamps.shift();
+  }
+  return deliveryTimestamps.length < limit;
+}
+
+function recordDeliveryTimestamp() {
+  deliveryTimestamps.push(Date.now());
+}
 
 function expandHomeDir(raw) {
   const value = String(raw || '').trim();
@@ -38,12 +79,6 @@ function resolveOutputDir(config) {
   const custom = expandHomeDir(config?.outputDir);
   if (custom) return custom;
   return path.join(resolveRuntimeDir(config), 'output');
-}
-
-function resolveMcpConfigPath() {
-  const override = String(process.env.HAKIMI_MCP_CONFIG_PATH || '').trim();
-  if (override) return path.resolve(override);
-  return path.join(os.homedir(), '.gemini', 'config', 'mcp_config.json');
 }
 
 function resolveBundledMcpDir(extensionDir = '') {
@@ -120,15 +155,51 @@ function findSoundfonts(sfDir) {
   return out;
 }
 
-function readFluidSynthMcpEntry() {
-  const cfgPath = resolveMcpConfigPath();
-  if (!fs.existsSync(cfgPath)) return { cfgPath, configured: false, entry: null };
+function resolveUvBinary(config) {
+  const explicit = expandHomeDir(config?.uvExecutablePath);
+  if (explicit && fs.existsSync(explicit)) return explicit;
+  return findExecutableOnPath(
+    process.platform === 'win32' ? ['uv.exe', 'uv'] : ['uv'],
+    [
+      path.join(os.homedir(), '.local', 'bin'),
+      path.join(os.homedir(), '.cargo', 'bin'),
+    ],
+  );
+}
+
+function buildDesktopMcpSnippet(env) {
+  return {
+    mcpServers: {
+      fluidsynth: {
+        command: env.uvBin || 'uv',
+        args: ['--directory', path.join(env.runtimeDir, 'mcp'), 'run', 'server.py'],
+        env: {
+          FLUIDSYNTH_BIN_DIR: env.binDir,
+          FLUIDSYNTH_SOUNDFONTS_DIR: env.sfDir,
+          FLUIDSYNTH_OUTPUT_DIR: env.outputDir,
+        },
+      },
+    },
+  };
+}
+
+function inspectHostMcpConfig(config) {
+  const allowWrite = Boolean(config?.allowWriteHostMcpConfig);
+  const rawPath = String(config?.hostMcpConfigPath || '').trim();
+  const cfgPath = rawPath ? expandHomeDir(rawPath) : '';
+  if (!cfgPath) {
+    return { allowWrite, cfgPath: '', configured: false };
+  }
+  if (!fs.existsSync(cfgPath)) {
+    return { allowWrite, cfgPath, configured: false };
+  }
   try {
-    const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    const entry = parsed?.mcpServers?.fluidsynth || null;
-    return { cfgPath, configured: Boolean(entry), entry };
+    const raw = fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, '').trim();
+    if (!raw) return { allowWrite, cfgPath, configured: false };
+    const parsed = JSON.parse(raw);
+    return { allowWrite, cfgPath, configured: Boolean(parsed?.mcpServers?.fluidsynth) };
   } catch {
-    return { cfgPath, configured: false, entry: null };
+    return { allowWrite, cfgPath, configured: false };
   }
 }
 
@@ -139,13 +210,7 @@ function inspectEnvironment({ config, extensionDir = '' }) {
   const outDir = resolveOutputDir(config);
   const bundledMcpDir = resolveBundledMcpDir(extensionDir);
 
-  const uvBin = findExecutableOnPath(
-    process.platform === 'win32' ? ['uv.exe', 'uv'] : ['uv'],
-    [
-      path.join(os.homedir(), '.local', 'bin'),
-      path.join(os.homedir(), '.cargo', 'bin'),
-    ],
-  );
+  const uvBin = resolveUvBinary(config);
   const localFluidSynth = findFileRecursive(binDir, ['fluidsynth.exe', 'fluidsynth'], 4);
   const fluidSynthBin = localFluidSynth || findExecutableOnPath(
     process.platform === 'win32' ? ['fluidsynth.exe', 'fluidsynth'] : ['fluidsynth'],
@@ -154,8 +219,13 @@ function inspectEnvironment({ config, extensionDir = '' }) {
   const ffmpegBin = findExecutableOnPath(
     process.platform === 'win32' ? ['ffmpeg.exe', 'ffmpeg'] : ['ffmpeg'],
   );
-  const mcpInfo = readFluidSynthMcpEntry();
+  const mcpInfo = inspectHostMcpConfig(config);
   const bundledReady = fs.existsSync(path.join(bundledMcpDir, 'server.py'));
+
+  const onebotEnabled = Boolean(config?.enableOneBotDelivery);
+  const onebotUrl = String(config?.onebotHttpUrl || '').trim();
+  const onebotValid = onebotEnabled && isAllowedOneBotUrl(onebotUrl, false);
+  const autoRenderEnabled = Boolean(config?.enableAutoRenderFromReply);
 
   return {
     runtimeDir,
@@ -168,9 +238,15 @@ function inspectEnvironment({ config, extensionDir = '' }) {
     fluidSynthBin,
     soundfonts,
     ffmpegBin,
+    mcpAllowWrite: mcpInfo.allowWrite,
     mcpConfigPath: mcpInfo.cfgPath,
     mcpConfigured: mcpInfo.configured,
-    allRequiredReady: Boolean(uvBin && fluidSynthBin && soundfonts.length > 0 && mcpInfo.configured),
+    onebotEnabled,
+    onebotUrl,
+    onebotValid,
+    autoRenderEnabled,
+    coreRenderReady: Boolean(fluidSynthBin && soundfonts.length > 0),
+    qqFlowReady: Boolean(fluidSynthBin && soundfonts.length > 0 && onebotValid),
   };
 }
 
@@ -199,30 +275,115 @@ function listRenderedTracks(outputDir, limit = 10) {
   return entries.slice(0, Math.max(1, Number(limit) || 10));
 }
 
+function isSessionOwnerAllowed(sessionKey, config) {
+  if (config?.ownerOnly === false) return true;
+  const cached = sessionContextCache.get(sessionKey);
+  if (cached && Date.now() - cached.at < 3600_000 && cached.isOwner) return true;
+  const target = parseSessionTarget(sessionKey);
+  const configuredOwner = String(config?.ownerQQ || '').trim();
+  if (target?.kind === 'private' && configuredOwner && target.id === configuredOwner) {
+    return true;
+  }
+  return false;
+}
+
+async function compileRenderAndDeliver({ score, sessionKey, config, log }) {
+  const env = inspectEnvironment({ config });
+  if (!env.fluidSynthBin) {
+    throw new Error('未找到 FluidSynth 引擎，请先在插件引导中下载 Win64 引擎');
+  }
+  if (!env.soundfonts.length) {
+    throw new Error('未找到 SoundFont 音色库，请先下载 MuseScore_General.sf3');
+  }
+
+  fs.mkdirSync(env.outputDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const baseName = `${sanitizeTrackSlug(score.title)}_${stamp}`;
+  const midiPath = path.join(env.outputDir, `${baseName}.mid`);
+
+  compileScoreToMidiFile(score, midiPath);
+  const rendered = await renderMidiToAudio({
+    midiPath,
+    soundfontPath: env.soundfonts[0].path,
+    fluidSynthBin: env.fluidSynthBin,
+    ffmpegBin: env.ffmpegBin,
+    outputDir: env.outputDir,
+    baseName,
+    exportMp3: true,
+  });
+
+  if (sessionKey && config?.enableOneBotDelivery && isAllowedOneBotUrl(config?.onebotHttpUrl, false)) {
+    if (!canDeliverUnderRateLimit(config?.maxPerHour)) {
+      log?.(`[fluidsynth-composer] 已达每小时发曲上限 (${config?.maxPerHour || 6})，跳过发送: ${baseName}`);
+      return { ...rendered, midiPath, delivered: false, reason: 'rate_limit' };
+    }
+    const deliveryMode = String(config?.defaultDelivery || 'file') === 'voice' ? 'voice' : 'file';
+    const sendRes = await deliverAudioViaOneBot({
+      onebotHttpUrl: config.onebotHttpUrl,
+      accessToken: config.onebotAccessToken || '',
+      sessionKey,
+      filePath: rendered.audioPath,
+      outputDir: env.outputDir,
+      displayName: path.basename(rendered.audioPath),
+      delivery: deliveryMode,
+      fallbackToVoice: config?.fallbackToVoice !== false,
+    });
+    if (config?.sendMidi) {
+      await deliverAudioViaOneBot({
+        onebotHttpUrl: config.onebotHttpUrl,
+        accessToken: config.onebotAccessToken || '',
+        sessionKey,
+        filePath: midiPath,
+        outputDir: env.outputDir,
+        displayName: path.basename(midiPath),
+        delivery: 'file',
+        fallbackToVoice: false,
+      }).catch(() => {});
+    }
+    recordDeliveryTimestamp();
+    return { ...rendered, midiPath, delivered: true, sendRes };
+  }
+
+  return { ...rendered, midiPath, delivered: false, reason: 'onebot_disabled' };
+}
+
 export default {
   id: 'fluidsynth-composer',
   name: 'FluidSynth · AI 编曲工坊',
-  version: '1.1.0',
-  description: '内置纯源码 FluidSynth MCP 服务与可视化一键环境初始化引导，自动从官方开源源获取引擎与 MIT 音色库，支持猫猫编曲后直接发送到 QQ 群或私聊。',
+  version: '1.2.0',
+  description: '零控制台改码自包含编曲引擎：监听 [HAKIMI_SCORE] 乐谱自动渲染并经用户显式授权通过 OneBot HTTP 发回 QQ，支持 /编曲 与 /发曲 指令。',
   module: 'daily',
-  capabilities: ['external-mcp', 'onebot', 'filesystem', 'network', 'plugin-config'],
-  externalMcp: ['fluidsynth'],
+  capabilities: ['process', 'filesystem', 'network', 'onebot'],
   settings: [
     {
-      key: 'runtimeDir',
-      label: '编曲运行工作区',
-      type: 'text',
-      default: '',
-      placeholder: '留空自动使用内置目录（或已有本机 fluidsynth-mcp）',
-      description: '存放解压后的 FluidSynth、下载的开源音色库与 deployed MCP 脚本。',
+      key: 'enableAutoRenderFromReply',
+      label: '自动渲染猫猫回复中的乐谱',
+      type: 'boolean',
+      default: false,
+      description: '显式开启后，插件将监听猫猫纯文本回复中的 [HAKIMI_SCORE] 乐谱并后台渲染音频（无需让猫猫访问外部 MCP）。',
     },
     {
-      key: 'outputDir',
-      label: '编曲产物目录',
+      key: 'enableOneBotDelivery',
+      label: '授权插件直连本机 OneBot 发曲',
+      type: 'boolean',
+      default: false,
+      description: '显式同意后，渲染完成的音频将通过下方配置的本机 OneBot HTTP 接口发送回对应的 QQ 群或私聊。',
+    },
+    {
+      key: 'onebotHttpUrl',
+      label: '本机 OneBot 正向 HTTP 地址',
       type: 'text',
       default: '',
-      placeholder: '留空默认 <runtimeDir>/output',
-      description: 'FluidSynth MCP 输出音频与 MIDI 的本地目录，发曲时仅允许读取此目录内的成品。',
+      placeholder: '例如 http://127.0.0.1:3000',
+      description: '仅允许本机回环地址 (127.0.0.1 / localhost)，填入 NapCat / OpenQQ / SnowLuma 的 HTTP 地址。',
+    },
+    {
+      key: 'onebotAccessToken',
+      label: 'OneBot HTTP Access Token',
+      type: 'password',
+      default: '',
+      placeholder: '本机无令牌可留空',
+      description: '对应本机 OneBot HTTP 的鉴权令牌，按密文存储并在界面自动脱敏。',
     },
     {
       key: 'defaultDelivery',
@@ -247,14 +408,22 @@ export default {
       label: '允许同时发送 MIDI 工程',
       type: 'boolean',
       default: false,
-      description: '开启后允许把 .mid / .midi 工程文件也通过发曲工具送到聊天里。',
+      description: '开启后允许把 .mid 工程文件也通过发曲通道送到聊天里。',
     },
     {
       key: 'ownerOnly',
       label: '仅限主人触发编曲与发曲',
       type: 'boolean',
       default: true,
-      description: '默认开启。开启后只有主人私聊或主人触发的会话可使用本机编曲 MCP 与发曲通道。',
+      description: '默认开启。开启后只有主人 QQ 会话可使用编曲渲染与发曲功能。',
+    },
+    {
+      key: 'ownerQQ',
+      label: '主人 QQ 号（兜底识别）',
+      type: 'text',
+      default: '',
+      placeholder: '可选，用于沙箱重启后快速核对主人私聊',
+      description: '可选：填写主人 QQ 号，便于在插件重加载后的首条私聊即通过 ownerOnly 校验。',
     },
     {
       key: 'maxPerHour',
@@ -266,35 +435,120 @@ export default {
       description: '单小时最多发送成品曲目数（1-30），防止高频刷屏或误触发。',
     },
     {
-      key: 'extraStylePrompt',
-      label: '编曲风格偏好补充',
-      type: 'textarea',
+      key: 'runtimeDir',
+      label: '编曲运行工作区',
+      type: 'text',
       default: '',
-      description: '可选：补充你希望猫猫偏好的音色、BPM 范围、氛围或避坑说明。',
+      placeholder: '留空默认使用沙箱内 fluidsynth-runtime',
+      description: '存放解压后的 FluidSynth、开源音色库与部署的 MCP 脚本。',
+    },
+    {
+      key: 'outputDir',
+      label: '编曲产物目录',
+      type: 'text',
+      default: '',
+      placeholder: '留空默认 <runtimeDir>/output',
+      description: '音频与 MIDI 输出目录，发曲时仅允许读取此目录内的成品。',
+    },
+    {
+      key: 'allowWriteHostMcpConfig',
+      label: '授权写入桌面端 mcp_config.json（可选）',
+      type: 'boolean',
+      default: false,
+      description: '仅当你也希望在桌面 Antigravity 对话里调 fluidsynth MCP 时开启，并需在下方手动填写真实路径。',
+    },
+    {
+      key: 'hostMcpConfigPath',
+      label: '桌面端 mcp_config.json 路径（可选）',
+      type: 'text',
+      default: '',
+      placeholder: '例如 C:\\Users\\你的用户名\\.gemini\\config\\mcp_config.json',
+      description: '由于插件运行在隔离沙箱，不会自动探测宿主路径；需用户主动填入真实路径并开启上方授权。',
+    },
+    {
+      key: 'uvExecutablePath',
+      label: 'uv 可执行文件路径（可选）',
+      type: 'text',
+      default: '',
+      placeholder: '例如 C:\\Users\\你的用户名\\.local\\bin\\uv.exe',
+      description: '仅桌面端注册 fluidsynth MCP 时需要；QQ 端自带纯 JS 编曲渲染不需要 uv。',
     },
   ],
+
+  hooks: {
+    async onMessage({ sessionKey, kind, id, userId, isOwner }) {
+      if (sessionKey) {
+        sessionContextCache.set(sessionKey, {
+          isOwner: Boolean(isOwner),
+          kind: kind || '',
+          id: id || '',
+          userId: userId || '',
+          at: Date.now(),
+        });
+      }
+      return { block: false };
+    },
+
+    async onAfterReply({ sessionKey, messages, config, log }) {
+      if (!config?.enableAutoRenderFromReply) return;
+      if (!sessionKey || !Array.isArray(messages) || messages.length === 0) return;
+      if (!isSessionOwnerAllowed(sessionKey, config)) return;
+
+      const joined = messages.map((m) => (typeof m === 'string' ? m : String(m?.text || m?.content || ''))).join('\n');
+      const scoreRaw = extractScoreBlock(joined);
+      if (!scoreRaw) return;
+
+      const scoreHash = crypto.createHash('sha256').update(scoreRaw).digest('hex');
+      const prevAt = processedScoreHashes.get(scoreHash) || 0;
+      if (Date.now() - prevAt < 60_000) return;
+      processedScoreHashes.set(scoreHash, Date.now());
+      if (processedScoreHashes.size > 100) {
+        const oldest = processedScoreHashes.keys().next().value;
+        if (oldest) processedScoreHashes.delete(oldest);
+      }
+
+      let score;
+      try {
+        score = parseScorePayload(scoreRaw);
+      } catch (err) {
+        log?.(`[fluidsynth-composer] 乐谱解析失败: ${err?.message || err}`);
+        return;
+      }
+
+      enqueueBackgroundTask(async () => {
+        try {
+          const res = await compileRenderAndDeliver({ score, sessionKey, config, log });
+          log?.(`[fluidsynth-composer] 自动渲染完成: ${path.basename(res.audioPath)} (delivered=${res.delivered})`);
+        } catch (err) {
+          log?.(`[fluidsynth-composer] 自动渲染/发送异常: ${err?.message || err}`);
+          if (config?.enableOneBotDelivery && isAllowedOneBotUrl(config?.onebotHttpUrl, false)) {
+            await sendOneBotText({
+              onebotHttpUrl: config.onebotHttpUrl,
+              accessToken: config.onebotAccessToken || '',
+              sessionKey,
+              text: `⚠️ 编曲渲染或发送失败：${String(err?.message || err).slice(0, 120)}`,
+            }).catch(() => {});
+          }
+        }
+      });
+    },
+  },
 
   setupGuide({ config, extensionDir }) {
     const env = inspectEnvironment({ config, extensionDir });
     const win64 = process.platform === 'win32' && process.arch === 'x64';
     return {
-      title: 'FluidSynth 编曲运行环境与合规安装引导',
-      summary: env.allRequiredReady
-        ? '全部核心依赖已就绪！现在即可直接在 QQ 私聊或群里让猫猫创作并发送音乐。'
-        : '本插件仅随包附带原创 MCP 纯源码，请通过下方一键按钮从第三方官方源拉取 FluidSynth 引擎与开源音色库后注册 MCP。',
-      notice: '版权提示：本插件包不包含任何第三方二进制、FFmpeg 或商业 .sf2 音色库。点击安装按钮将直接从官方开源站点拉取 FluidSynth (LGPL-2.1) 与 MuseScore_General (MIT)；如需自行放置其他音色库，请确保拥有合法授权。',
+      title: 'FluidSynth 编曲运行环境与用户授权引导 (v1.2.0)',
+      summary: env.qqFlowReady
+        ? 'QQ 编曲渲染与 OneBot 发曲通道已就绪！请把「乐谱提示词」添加到基米角色卡，或直接发送 /编曲 体验。'
+        : '本版已内置纯 JS MIDI 编译器与 FluidSynth 渲染器，无需改动控制台代码：下载引擎与音色库后，在下方设置同意并填写本机 OneBot HTTP 地址即可跑通。',
+      notice: '安全边界说明：本插件遵守控制台无密钥隔离与 QQ 零信任沙箱规则。仅当你在插件设置中显式开启授权开关后，才会在后台触发渲染并向本机回环 OneBot HTTP 发曲；桌面端 MCP 注册同样需显式授权与填路径。',
       checks: [
-        {
-          id: 'uv',
-          label: 'uv / Python 运行器',
-          status: env.uvBin ? 'ok' : 'missing',
-          detail: env.uvBin || '未检测到 uv，请先按第 1 步安装 uv',
-        },
         {
           id: 'fluidsynth',
           label: 'FluidSynth 合成器 (LGPL-2.1)',
           status: env.fluidSynthBin ? 'ok' : 'missing',
-          detail: env.fluidSynthBin || '尚未安装（可在下方点击从 GitHub 官方 Release 拉取）',
+          detail: env.fluidSynthBin || '尚未安装（点击右侧从 GitHub 官方 Release 拉取）',
           actionId: env.fluidSynthBin ? '' : (win64 ? 'installFluidSynth' : ''),
           actionLabel: '一键下载 Win64 引擎',
         },
@@ -304,147 +558,222 @@ export default {
           status: env.soundfonts.length > 0 ? 'ok' : 'missing',
           detail: env.soundfonts.length > 0
             ? env.soundfonts.map((s) => `${s.name} (${(s.sizeBytes / 1024 / 1024).toFixed(1)} MB)`).join('、')
-            : `目录 ${env.sfDir} 暂无音色库，推荐点击安装 MuseScore_General.sf3 (~38MB, MIT)`,
+            : `目录 ${env.sfDir} 暂无音色库，点击安装 MuseScore_General.sf3 (~38MB)`,
           actionId: env.soundfonts.length > 0 ? '' : 'installSoundfont',
           actionLabel: '下载开源音色库 (.sf3)',
         },
         {
-          id: 'mcp',
-          label: 'Antigravity MCP 注册 (fluidsynth)',
-          status: env.mcpConfigured ? 'ok' : 'missing',
-          detail: env.mcpConfigured
-            ? `已配置于 ${env.mcpConfigPath}`
-            : `尚未写入 ${env.mcpConfigPath}`,
-          actionId: 'registerMcp',
-          actionLabel: env.mcpConfigured ? '重新部署并同步 MCP' : '一键注册 fluidsynth MCP',
+          id: 'onebot',
+          label: 'OneBot HTTP 发曲通道（用户显式授权）',
+          status: env.onebotValid ? 'ok' : 'missing',
+          detail: env.onebotValid
+            ? `已授权指向 ${env.onebotUrl} · 自动监听乐谱=${env.autoRenderEnabled ? '开启' : '未开启'}`
+            : '请在插件设置开启「授权插件直连本机 OneBot 发曲」并填入 http://127.0.0.1:3000',
+          actionId: env.onebotValid ? 'testOneBotConnection' : '',
+          actionLabel: '测试 OneBot 连通性',
         },
         {
           id: 'ffmpeg',
           label: 'FFmpeg（可选 · 导出 MP3）',
           status: env.ffmpegBin ? 'ok' : 'warn',
-          detail: env.ffmpegBin || '未检测到（无 FFmpeg 时仍可正常导出 .wav 与 .mid，可选安装）',
+          detail: env.ffmpegBin || '未检测到（无 FFmpeg 时自动导出 .wav，可选安装）',
+        },
+        {
+          id: 'mcp',
+          label: '桌面端 MCP 注册（可选 · 需显式授权）',
+          status: env.mcpConfigured ? 'ok' : 'info',
+          detail: env.mcpConfigured
+            ? `已写入 ${env.mcpConfigPath}`
+            : 'QQ 端编曲无需此项；如需桌面端使用，点击右侧生成配置或授权写入',
+          actionId: 'registerMcp',
+          actionLabel: env.mcpAllowWrite ? '写入桌面端 mcp_config' : '生成桌面 MCP 配置片段',
         },
       ],
       steps: [
         {
-          title: '安装 uv（Python MCP 依赖管理工具，已装可跳过）',
-          detail: 'Windows PowerShell 可用官方安装命令或 winget，装好后重开终端或控制台生效。',
-          command: 'winget install --id=astral-sh.uv -e',
-          url: OFFICIAL_URLS.uvDocs,
-          urlLabel: 'uv 官方安装文档',
-        },
-        {
-          title: '从官方源获取 FluidSynth 合成器',
+          title: '第 1 步：下载 FluidSynth 合成器与 MIT 音色库',
           detail: win64
-            ? '点击下方按钮直接从 GitHub 官方 Release 下载并解压 fluidsynth v2.6.3 (win10-x64)；macOS/Linux 可手动安装。'
-            : '非 Windows x64 环境请使用系统包管理器安装：macOS 执行 brew install fluid-synth；Debian/Ubuntu 执行 sudo apt install fluidsynth。',
-          actionId: win64 ? 'installFluidSynth' : '',
-          actionLabel: env.fluidSynthBin ? '重新下载并更新 FluidSynth' : '一键从官方下载 FluidSynth (Win64)',
+            ? '依次点击上方按钮下载 Win64 FluidSynth 引擎与 MuseScore_General.sf3 音色库（已显示绿色即可跳过）。'
+            : '非 Windows x64 环境请使用系统包管理器安装：macOS `brew install fluid-synth`；Linux `sudo apt install fluidsynth`。',
+          actionId: env.fluidSynthBin ? '' : (win64 ? 'installFluidSynth' : ''),
+          actionLabel: '下载 FluidSynth (Win64)',
           url: OFFICIAL_URLS.fluidsynthReleases,
           urlLabel: 'FluidSynth 官方 Releases',
         },
         {
-          title: '下载开源音色库 MuseScore_General (MIT)',
-          detail: '默认一键下载官方轻量化 .sf3 (~38MB)，也可用右侧链接手动下载无损 .sf2 (~206MB) 放入 soundfonts 目录。',
-          actionId: 'installSoundfont',
-          actionLabel: env.soundfonts.length > 0 ? '补装/重下 MuseScore_General.sf3' : '一键下载 MuseScore_General.sf3 (~38MB)',
-          url: OFFICIAL_URLS.museScoreSf2,
-          urlLabel: '手动下载无损 .sf2 (~206MB)',
+          title: '第 2 步：在插件设置中显式授权 OneBot 发曲与自动渲染',
+          detail: '打开本插件设置，开启「自动渲染猫猫回复中的乐谱」与「授权插件直连本机 OneBot 发曲」，填入本机 OneBot HTTP 地址（如 http://127.0.0.1:3000）与 Token 后保存，再点下方测试连通性。',
+          actionId: 'testOneBotConnection',
+          actionLabel: '测试 OneBot 连通性',
         },
         {
-          title: '部署内置 MCP 脚本并写入 Antigravity 配置',
-          detail: '将插件内置的纯源码 mcp/server.py 与 pyproject.toml 部署到工作区，并安全合并注册到 mcp_config.json（注册后请刷新或重启 Antigravity MCP）。',
-          actionId: 'registerMcp',
-          actionLabel: '一键部署并注册 fluidsynth MCP',
+          title: '第 3 步：复制乐谱协议提示词到基米角色卡（推荐）',
+          detail: '基米在 QQ 沙箱中只输出纯文本。点击下方按钮获取标准提示词片段，粘贴到你当前使用的角色卡或群聊提示词末尾，基米就会输出 [HAKIMI_SCORE] 乐谱并由插件自动渲染发曲。',
+          actionId: 'getScorePromptRule',
+          actionLabel: '查看可复制的角色卡提示词',
+        },
+        {
+          title: '第 4 步（可选）：在插件内试渲染一首示例曲',
+          detail: '无需连 QQ 也可点下方按钮在后台用 FluidSynth 渲染一首测试音频到产物目录，验证本机渲染链路。',
+          actionId: 'renderSample',
+          actionLabel: '试渲染一首示例曲',
         },
       ],
       links: [
         { label: 'FluidSynth 官方仓库', url: OFFICIAL_URLS.fluidsynthReleases, license: 'LGPL-2.1' },
         { label: 'MuseScore General 音色库 (.sf3)', url: OFFICIAL_URLS.museScoreSf3, license: 'MIT' },
-        { label: 'uv 官方文档', url: OFFICIAL_URLS.uvDocs, license: 'MIT / Apache-2.0' },
+        { label: 'uv 官方文档（仅桌面 MCP 可选）', url: OFFICIAL_URLS.uvDocs, license: 'MIT / Apache-2.0' },
         { label: 'FFmpeg 官方下载', url: OFFICIAL_URLS.ffmpegDocs, license: 'LGPL / GPL' },
       ],
     };
   },
 
-  getFileSendPolicy({ config }) {
-    const outputDir = resolveOutputDir(config);
-    const allowedExts = config?.sendMidi ? [...AUDIO_EXTS, ...MIDI_EXTS] : [...AUDIO_EXTS];
-    const maxPerHour = Math.max(1, Math.min(30, Number(config?.maxPerHour) || 6));
-    return {
-      allowedDirs: [outputDir],
-      allowedExts,
-      maxBytes: 20 * 1024 * 1024,
-      ownerOnly: config?.ownerOnly !== false,
-      fallbackToVoice: config?.fallbackToVoice !== false,
-      maxPerHour,
-    };
-  },
-
-  promptRule({ config, isOwner }) {
-    const ownerOnly = config?.ownerOnly !== false;
-    if (ownerOnly && !isOwner) return '';
-    const outputDir = resolveOutputDir(config);
-    const delivery = String(config?.defaultDelivery || 'file') === 'voice' ? 'voice' : 'file';
-    const extra = String(config?.extraStylePrompt || '').trim();
-    const lines = [
-      '已启用【FluidSynth · AI 编曲工坊】插件：当对话请求你作曲、编曲、生成配乐/MIDI/BGM 并发送时，可按以下流程直接完成：',
-      '1. 先用 read_file 读取 fluidsynth MCP 的工具 schema（位于 ~/.gemini/antigravity/mcp/fluidsynth/compose_and_render.json，若需查音色也可看 list_gm_instruments.json / list_soundfont_presets.json），再通过 call_mcp_tool 调用 ServerName="fluidsynth"、ToolName="compose_and_render" 生成音频（若无 ffmpeg 可设 export_mp3: false, export_wav: true；有 ffmpeg 推荐 export_mp3: true）。',
-      `2. 确认返回结果中的 mp3_path / wav_path / midi_path 位于授权产物目录内：${outputDir}`,
-      `3. 调用 qq_send_extension_file 发送成品：extensionId="fluidsynth-composer"，filePath 填渲染得到的音频路径，name 填可读文件名（如 cat_lofi.mp3），delivery 默认用 "${delivery}"。`,
-      '4. 发送完成后用简短自然的猫猫语气介绍曲名、调性/配器与创作灵感，不要输出内部路径或技术字段。',
-    ];
-    if (extra) {
-      lines.push(`用户风格偏好补充：${extra.slice(0, 300)}`);
-    }
-    return lines.join('\n');
-  },
-
   commands: {
-    '/编曲帮助': async ({ config }) => {
+    '/编曲帮助': async ({ config, extensionDir }) => {
+      const env = inspectEnvironment({ config, extensionDir });
       const delivery = String(config?.defaultDelivery || 'file') === 'voice' ? '语音条' : '文件直传';
       return {
         handled: true,
         reply: [
-          '🎼 FluidSynth · AI 编曲工坊已就绪！',
-          '直接对猫猫说你想听的风格（例如：「帮我编一首 92 BPM 的雨夜治愈钢琴曲并发到群里」），猫猫会自动调用本机 FluidSynth MCP 作曲、渲染并发送到聊天中。',
-          `当前设置：默认发送方式「${delivery}」· 仅主人触发=${config?.ownerOnly !== false ? '开启' : '关闭'}`,
-          '可用快捷指令：/曲目列表 查看最近渲染成品',
+          '🎼 FluidSynth · AI 编曲工坊 (v1.2.0)',
+          `• 引擎与音色：${env.coreRenderReady ? '已就绪' : '未就绪（请先在控制台引导页下载）'}`,
+          `• OneBot 发曲授权：${env.onebotValid ? '已授权' : '未开启/未配置'}`,
+          `• 回复乐谱自动渲染：${env.autoRenderEnabled ? '已开启' : '未开启'}`,
+          `• 默认发送方式：「${delivery}」 · 仅主人触发=${config?.ownerOnly !== false ? '开启' : '关闭'}`,
+          '可用指令：/编曲 [雨夜|八音盒|lofi|冒险]、/曲目列表、/发曲 <序号>',
         ].join('\n'),
       };
     },
+
     '/曲目列表': async ({ config }) => {
       const outputDir = resolveOutputDir(config);
-      const tracks = listRenderedTracks(outputDir, 6);
+      const tracks = listRenderedTracks(outputDir, 8);
       if (!tracks.length) {
         return {
           handled: true,
-          reply: '🎵 编曲产物目录里还没有作品喵～试着跟猫猫说「写一首轻快的八音盒曲子发过来」吧！',
+          reply: '🎵 编曲产物目录里还没有作品喵～试试发送 `/编曲 雨夜` 或 `/编曲 八音盒` 吧！',
         };
       }
       const lines = tracks.map((t, idx) => `${idx + 1}. ${t.name} (${(t.sizeBytes / 1024).toFixed(1)} KB)`);
       return {
         handled: true,
-        reply: `🎼 最近渲染的曲目（${tracks.length} 首）：\n${lines.join('\n')}`,
+        reply: `🎼 最近渲染的曲目（发送 \`/发曲 序号\` 可重新投递）：\n${lines.join('\n')}`,
+      };
+    },
+
+    '/编曲': async ({ args, sessionKey, isOwner, config, extensionDir, log }) => {
+      const ownerAllowed = config?.ownerOnly === false || isOwner || isSessionOwnerAllowed(sessionKey, config);
+      if (!ownerAllowed) {
+        return { handled: true, reply: '🐾 当前设置了仅限主人触发编曲哦~' };
+      }
+      const env = inspectEnvironment({ config, extensionDir });
+      if (!env.coreRenderReady) {
+        return {
+          handled: true,
+          reply: '⚠️ 本机 FluidSynth 引擎或音色库尚未就绪，请先在控制台「AI 编曲工坊」安装引导中完成下载。',
+        };
+      }
+      const score = getBuiltInPresetScore(args);
+      enqueueBackgroundTask(async () => {
+        try {
+          const res = await compileRenderAndDeliver({ score, sessionKey, config, log });
+          if (!res.delivered && sessionKey && env.onebotValid) {
+            await sendOneBotText({
+              onebotHttpUrl: config.onebotHttpUrl,
+              accessToken: config.onebotAccessToken || '',
+              sessionKey,
+              text: `🎵 已完成渲染：${path.basename(res.audioPath)}（原因：${res.reason || '未投递'}）`,
+            }).catch(() => {});
+          }
+        } catch (err) {
+          log?.(`[fluidsynth-composer] /编曲 执行异常: ${err?.message || err}`);
+          if (sessionKey && env.onebotValid) {
+            await sendOneBotText({
+              onebotHttpUrl: config.onebotHttpUrl,
+              accessToken: config.onebotAccessToken || '',
+              sessionKey,
+              text: `⚠️ 编曲渲染失败：${String(err?.message || err).slice(0, 120)}`,
+            }).catch(() => {});
+          }
+        }
+      });
+      const hint = env.onebotValid
+        ? '渲染完成后会自动发送到当前聊天~'
+        : '（提示：未授权 OneBot 发曲通道，成品将仅保存在产物目录中）';
+      return {
+        handled: true,
+        reply: `🎼 正在为你渲染「${score.title}」(${score.tempo} BPM, ${score.estimatedSeconds}s)，${hint}`,
+      };
+    },
+
+    '/发曲': async ({ args, sessionKey, isOwner, config, extensionDir, log }) => {
+      const ownerAllowed = config?.ownerOnly === false || isOwner || isSessionOwnerAllowed(sessionKey, config);
+      if (!ownerAllowed) {
+        return { handled: true, reply: '🐾 当前设置了仅限主人发送曲目哦~' };
+      }
+      const env = inspectEnvironment({ config, extensionDir });
+      if (!env.onebotValid) {
+        return {
+          handled: true,
+          reply: '⚠️ 尚未在插件设置中开启「授权插件直连本机 OneBot 发曲」并填写有效的本机 HTTP 地址。',
+        };
+      }
+      const tracks = listRenderedTracks(env.outputDir, 20).filter((t) => (
+        config?.sendMidi ? true : AUDIO_EXTS.includes(t.ext)
+      ));
+      if (!tracks.length) {
+        return { handled: true, reply: '🎵 产物目录里还没有可发送的音频文件，先试试 `/编曲` 吧！' };
+      }
+      const idx = Math.max(1, parseInt(String(args || '1').trim(), 10) || 1);
+      const picked = tracks[idx - 1];
+      if (!picked) {
+        return { handled: true, reply: `⚠️ 未找到第 ${idx} 首曲目，请先用 \`/曲目列表\` 查看可用编号。` };
+      }
+      enqueueBackgroundTask(async () => {
+        try {
+          const deliveryMode = String(config?.defaultDelivery || 'file') === 'voice' ? 'voice' : 'file';
+          await deliverAudioViaOneBot({
+            onebotHttpUrl: config.onebotHttpUrl,
+            accessToken: config.onebotAccessToken || '',
+            sessionKey,
+            filePath: picked.filePath,
+            outputDir: env.outputDir,
+            displayName: picked.name,
+            delivery: deliveryMode,
+            fallbackToVoice: config?.fallbackToVoice !== false,
+          });
+        } catch (err) {
+          log?.(`[fluidsynth-composer] /发曲 失败: ${err?.message || err}`);
+          await sendOneBotText({
+            onebotHttpUrl: config.onebotHttpUrl,
+            accessToken: config.onebotAccessToken || '',
+            sessionKey,
+            text: `⚠️ 发曲失败：${String(err?.message || err).slice(0, 120)}`,
+          }).catch(() => {});
+        }
+      });
+      return {
+        handled: true,
+        reply: `📤 正在发送曲目 #${idx}：${picked.name} (${(picked.sizeBytes / 1024).toFixed(1)} KB)...`,
       };
     },
   },
 
   actions: {
     checkEnv: {
-      label: '检查本机 FluidSynth 环境',
-      description: '检测 uv、FluidSynth、开源音色库、FFmpeg 与 MCP 配置状态',
+      label: '检查本机渲染与授权环境',
+      description: '检测 FluidSynth、音色库、FFmpeg、OneBot 授权与可选桌面 MCP 状态',
       run: async ({ config, extensionDir }) => {
         const env = inspectEnvironment({ config, extensionDir });
         const tracks = fs.existsSync(env.outputDir) ? listRenderedTracks(env.outputDir, 50) : [];
         return {
           ok: true,
           message: [
-            `uv: ${env.uvBin ? '就绪' : '缺失'}`,
             `FluidSynth: ${env.fluidSynthBin ? '就绪' : '缺失'}`,
             `音色库: ${env.soundfonts.length} 个`,
             `FFmpeg: ${env.ffmpegBin ? '就绪' : '未装(可选)'}`,
-            `MCP 配置: ${env.mcpConfigured ? '已注册' : '未注册'}`,
+            `OneBot 发曲授权: ${env.onebotValid ? '已就绪' : '未开启'}`,
+            `自动渲染回复乐谱: ${env.autoRenderEnabled ? '开启' : '关闭'}`,
             `已有曲目: ${tracks.length} 个`,
           ].join(' · '),
           data: {
@@ -454,6 +783,7 @@ export default {
         };
       },
     },
+
     installFluidSynth: {
       label: '从官方下载 FluidSynth (Win64)',
       description: '从 FluidSynth GitHub 官方 Release 拉取 v2.6.3 win10-x64 并解压到工作区',
@@ -462,7 +792,7 @@ export default {
         if (process.platform !== 'win32' || process.arch !== 'x64') {
           return {
             ok: false,
-            error: `当前平台 (${process.platform}/${process.arch}) 暂不支持一键二进制解压，请使用系统包管理器安装：macOS 运行 brew install fluid-synth；Ubuntu/Debian 运行 sudo apt install fluidsynth。`,
+            error: `当前平台 (${process.platform}/${process.arch}) 暂不支持一键二进制解压，请使用系统包管理器安装 FluidSynth。`,
           };
         }
         const env = inspectEnvironment({ config, extensionDir });
@@ -489,10 +819,11 @@ export default {
         };
       },
     },
+
     installSoundfont: {
       label: '下载 MuseScore_General.sf3 (MIT)',
       description: '从 MuseScore 官方 OSUOSL 镜像下载开源 MIT 音色库 (.sf3, ~38MB)',
-      timeoutMs: 240_000,
+      timeoutMs: 180_000,
       run: async ({ config, extensionDir }) => {
         const env = inspectEnvironment({ config, extensionDir });
         fs.mkdirSync(env.sfDir, { recursive: true });
@@ -524,9 +855,76 @@ export default {
         };
       },
     },
+
+    renderSample: {
+      label: '试渲染一首示例曲',
+      description: '使用内置纯 JS MIDI 编译器 + 本机 FluidSynth 渲染一首测试曲目到产物目录',
+      timeoutMs: 90_000,
+      run: async ({ config, extensionDir }) => {
+        const env = inspectEnvironment({ config, extensionDir });
+        if (!env.fluidSynthBin) throw new Error('FluidSynth 引擎尚未下载');
+        if (!env.soundfonts.length) throw new Error('SoundFont 音色库尚未下载');
+        const score = getBuiltInPresetScore('rainy_piano');
+        fs.mkdirSync(env.outputDir, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const baseName = `${score.title}_${stamp}`;
+        const midiPath = path.join(env.outputDir, `${baseName}.mid`);
+        compileScoreToMidiFile(score, midiPath);
+        const rendered = await renderMidiToAudio({
+          midiPath,
+          soundfontPath: env.soundfonts[0].path,
+          fluidSynthBin: env.fluidSynthBin,
+          ffmpegBin: env.ffmpegBin,
+          outputDir: env.outputDir,
+          baseName,
+          exportMp3: true,
+        });
+        return {
+          ok: true,
+          message: `渲染成功：${path.basename(rendered.audioPath)} (${(rendered.sizeBytes / 1024).toFixed(1)} KB, ${rendered.format.toUpperCase()})`,
+          ...rendered,
+          midiPath,
+        };
+      },
+    },
+
+    testOneBotConnection: {
+      label: '测试本机 OneBot HTTP 连通性',
+      description: '使用你填写的 onebotHttpUrl 与 Token 调用 get_login_info 验证发曲通道',
+      timeoutMs: 12_000,
+      run: async ({ config }) => {
+        if (!config?.enableOneBotDelivery) {
+          return { ok: false, error: '请先在插件设置中开启「授权插件直连本机 OneBot 发曲」并保存' };
+        }
+        const url = String(config?.onebotHttpUrl || '').trim();
+        if (!url) {
+          return { ok: false, error: '请先在插件设置中填写「本机 OneBot 正向 HTTP 地址」并保存' };
+        }
+        const info = await testOneBotLogin({
+          onebotHttpUrl: url,
+          accessToken: config?.onebotAccessToken || '',
+        });
+        return {
+          ok: true,
+          message: `OneBot 连通正常：${info.nickname || 'Bot'} (${info.userId || 'OK'})`,
+          ...info,
+        };
+      },
+    },
+
+    getScorePromptRule: {
+      label: '获取角色卡乐谱提示词',
+      description: '输出可复制到基米角色卡的 [HAKIMI_SCORE] 纯文本乐谱协议片段',
+      run: async () => ({
+        ok: true,
+        message: '请将下方 promptSnippet 复制粘贴到你当前角色卡或群聊提示词末尾：',
+        promptSnippet: SCORE_PROMPT_RULE_SNIPPET,
+      }),
+    },
+
     registerMcp: {
-      label: '一键部署并注册 fluidsynth MCP',
-      description: '复制插件内置 pure-source MCP 脚本至工作区，并写入 Antigravity mcp_config.json',
+      label: '部署桌面 MCP（可选）',
+      description: '部署内置 server.py；仅在用户显式授权且填写真实路径时写入宿主 mcp_config.json',
       timeoutMs: 15_000,
       run: async ({ config, extensionDir }) => {
         const env = inspectEnvironment({ config, extensionDir });
@@ -544,7 +942,21 @@ export default {
         fs.copyFileSync(srcServer, path.join(mcpTargetDir, 'server.py'));
         fs.copyFileSync(srcPyproj, path.join(mcpTargetDir, 'pyproject.toml'));
 
-        const cfgPath = env.mcpConfigPath;
+        const snippet = buildDesktopMcpSnippet(env);
+        if (!config?.allowWriteHostMcpConfig || !String(config?.hostMcpConfigPath || '').trim()) {
+          return {
+            ok: true,
+            written: false,
+            message: '已部署 server.py 到运行工作区。未开启宿主写入授权，未触碰你的 mcp_config.json；如需写入请先在设置中勾选「授权写入桌面端 mcp_config.json」并填写路径，或直接复制下方 mcpJsonSnippet。',
+            mcpTargetDir,
+            mcpJsonSnippet: snippet,
+          };
+        }
+
+        const cfgPath = expandHomeDir(config.hostMcpConfigPath);
+        if (path.basename(cfgPath).toLowerCase() !== 'mcp_config.json') {
+          throw new Error('基于安全约束，目标文件名必须是 mcp_config.json');
+        }
         fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
         let rootCfg = {};
         if (fs.existsSync(cfgPath)) {
@@ -560,16 +972,7 @@ export default {
         const prevServers = rootCfg.mcpServers && typeof rootCfg.mcpServers === 'object' && !Array.isArray(rootCfg.mcpServers)
           ? { ...rootCfg.mcpServers }
           : {};
-
-        prevServers.fluidsynth = {
-          command: env.uvBin || 'uv',
-          args: ['--directory', mcpTargetDir, 'run', 'server.py'],
-          env: {
-            FLUIDSYNTH_BIN_DIR: env.binDir,
-            FLUIDSYNTH_SOUNDFONTS_DIR: env.sfDir,
-            FLUIDSYNTH_OUTPUT_DIR: env.outputDir,
-          },
-        };
+        prevServers.fluidsynth = snippet.mcpServers.fluidsynth;
         const nextCfg = { ...rootCfg, mcpServers: prevServers };
         const tmpCfgPath = `${cfgPath}.tmp`;
         fs.writeFileSync(tmpCfgPath, `${JSON.stringify(nextCfg, null, 2)}\n`, 'utf8');
@@ -577,14 +980,15 @@ export default {
 
         return {
           ok: true,
-          message: '已部署内置 MCP 脚本并更新 mcp_config.json（首次注册或路径变更后，请在 Antigravity 刷新 MCP 服务）',
+          written: true,
+          message: `已按用户授权写入 ${cfgPath}（请在 Antigravity 刷新 MCP 服务）`,
           mcpConfigPath: cfgPath,
           mcpTargetDir,
-          uvCommand: env.uvBin || 'uv',
-          outputDir: env.outputDir,
+          mcpJsonSnippet: snippet,
         };
       },
     },
+
     listTracks: {
       label: '刷新最近曲目',
       description: '列出产物目录内最近生成的音频与 MIDI 作品',

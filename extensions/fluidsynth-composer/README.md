@@ -1,35 +1,33 @@
-# FluidSynth · AI 编曲工坊 (`fluidsynth-composer`)
+# FluidSynth · AI 编曲工坊 (`fluidsynth-composer` v1.2.0)
 
-内置纯源码 FluidSynth MCP 服务端与控制台环境引导，让哈基米猫猫在 QQ 群或私聊中根据自然语言直接多轨编曲、渲染音频，并通过受控工具（`qq_send_extension_file`）把成品发回到聊天里。
+零控制台改码的自包含 AI 编曲插件：严格遵守 Antigravity 控制台的无密钥沙箱隔离与 QQ 会话零信任守卫（不改动主插件任何代码），通过「纯文本乐谱协议 + 插件后台 FluidSynth/FFmpeg 渲染 + 用户显式授权 OneBot HTTP 发曲」实现端到端在 QQ 群/私聊里写歌并发送音频。
+
+## 核心工作流（尊重控制台默认安全边界）
+
+1. **QQ 会话纯文本写谱（不触碰沙箱红线）**  
+   猫猫在 QQ 会话里保持纯文本回复，不调用外部 MCP 或本地文件工具；当角色卡包含本插件提供的 `[HAKIMI_SCORE]` 乐谱协议提示词时，猫猫会在回复末尾附带紧凑的乐谱 JSON。
+2. **后台异步编译与高音质渲染**  
+   插件通过控制台标准 `onAfterReply` 钩子捕获 `[HAKIMI_SCORE]`（需用户显式开启），在后台异步使用内置纯 JS MIDI 编译器 (`midi-engine.mjs`) 生成标准 `.mid`，并调用已下载的 **FluidSynth** 与 **MuseScore_General** 音色库渲染为 `.wav`（本机有 FFmpeg 时自动响度归一化转码为 `.mp3`）。
+3. **用户显式授权的 OneBot HTTP 发曲**  
+   在插件设置中显式开启「授权插件直连本机 OneBot 发曲」并填入本机回环 OneBot HTTP 地址（如 `http://127.0.0.1:3000`）与 Token 后，渲染完成的成品会自动投递回当前 QQ 群/私聊（优先群文件/私聊文件，不支持时可降级 QQ 语音条）。
+4. **即开即用的快捷指令**  
+   - `/编曲 [雨夜|八音盒|lofi|冒险]`：立即用内置多轨示例曲目渲染并发送到当前聊天
+   - `/曲目列表`：查看产物目录内最近生成的音频与 MIDI 编号
+   - `/发曲 <序号>`：将已有成品重新投递到当前聊天
+   - `/编曲帮助`：查看当前引擎、OneBot 授权与自动渲染开关状态
+
+## 隐私与安全声明
+
+- **默认全关、显式同意**：`enableAutoRenderFromReply`、`enableOneBotDelivery`、`allowWriteHostMcpConfig` 默认均为 `false`，仅在用户主动配置并保存后生效。
+- **SSRF 与路径隔离**：OneBot HTTP 地址默认仅允许 `127.0.0.1` / `localhost` 回环地址；发送文件严格校验位于 `outputDir` 内且不超过 20MB。
+- **沙箱边界尊重**：`registerMcp` 默认仅部署 `mcp/server.py` 并生成可复制 JSON；除非用户在设置里主动勾选授权并手动填写 `hostMcpConfigPath`，否则绝不尝试写入宿主目录。
 
 ## 版权与开源合规说明
 
-本插件包（及社区市场分发的 ZIP）**仅包含原创纯文本源码**（`index.mjs`、`unzip.mjs`、`mcp/server.py`、`mcp/pyproject.toml`），不随包分发任何第三方二进制文件、`.venv/` 虚拟环境或 `.sf2`/`.sf3` 音色库。
-
-控制台「环境与安装引导」界面中的一键安装按钮均由用户自主触发，并直接从第三方官方开源站点下载到本地运行工作区：
+本插件包仅包含原创纯文本源码（`index.mjs`、`midi-engine.mjs`、`renderer.mjs`、`unzip.mjs`、`mcp/server.py`、`mcp/pyproject.toml`），不随包分发任何第三方二进制文件或音色库：
 
 | 组件 | 协议 | 官方来源 |
 |---|---|---|
 | FluidSynth 合成器 (`v2.6.3`) | **LGPL-2.1** | https://github.com/FluidSynth/fluidsynth/releases |
 | MuseScore General 音色库 (`.sf3` / `.sf2`) | **MIT** | https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/ |
-| Python `mcp` / `mido` 依赖 | **MIT** | 通过 `uv` 从 PyPI 自动拉取 |
 | FFmpeg（可选，仅导出 `.mp3` 时使用） | **LGPL / GPL** | https://ffmpeg.org/download.html |
-
-> 如需在工作区 `soundfonts/` 目录下自行添加其他音色库，请确认您所持有的音色库授权允许个人使用或创作导出。
-
-## 能力声明与安全边界
-
-- `external-mcp` (`fluidsynth`)：仅在插件启用期间动态向猫猫运行时沙箱开放 `fluidsynth` MCP；停用或卸载立即收回。
-- `onebot`：通过 `qq_send_extension_file` 投递成品（优先群文件/私聊文件，音频投递失败时可按配置降级为 QQ 语音条）。
-- `filesystem`：将 FluidSynth/音色库解压到指定工作区，并将发曲读取严格限制在 `outputDir` 目录内。
-- `network`：仅用于在用户主动点击安装按钮时，从官方 URL 拉取开源 FluidSynth 与 `MuseScore_General.sf3`。
-- `plugin-config`：在用户主动点击「一键注册 `fluidsynth` MCP」时，安全合并写入 `~/.gemini/config/mcp_config.json`（保留用户已有的其他 MCP 配置）。
-
-## 使用方法
-
-1. 从商店安装并启用本插件，展开「管理与运维 -> 热插拔扩展插件」中本插件详情页的「环境与安装引导」。
-2. 根据状态自检依次完成 `uv` 安装、点击下载官方 FluidSynth 引擎、点击下载 MIT 音色库，并点击「一键部署并注册 `fluidsynth` MCP」。
-3. 刷新或重启 Antigravity MCP 服务使 `fluidsynth` 挂载生效。
-4. 在 QQ 私聊（或关闭 `ownerOnly` 后在群聊）对猫猫说：
-   - 「帮我编一首 92 BPM 的雨夜治愈钢琴曲并发过来」
-   - `/编曲帮助` 查看快速说明，`/曲目列表` 查看最近生成的文件。
