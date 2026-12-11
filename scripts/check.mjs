@@ -76,12 +76,22 @@ export async function checkExtensionDir(extDir) {
 
     const rawMod = String(manifest.module || '').trim();
     if (!rawMod) {
-      errors.push('extension.json 缺少必填字段 module（未归类请填 "operations"）');
+      errors.push('extension.json 缺少必填字段 module（请填 daily / behavior / channels / ops，未归类填 "ops"）');
     } else {
       modNorm = normalizeExtensionModule(rawMod);
       if (!isKnownConsoleModule(rawMod)) {
         warnings.push(`module="${rawMod}" 不在主分类中，运行时自动归入「${modNorm.moduleLabel} (${modNorm.module})」`);
       }
+    }
+
+    if (manifest.capsuleId !== undefined) {
+      const capId = String(manifest.capsuleId || '').trim();
+      if (!capId || !/^[a-z0-9][a-z0-9-]{1,63}$/i.test(capId)) {
+        errors.push(`extension.json capsuleId 无效：${manifest.capsuleId}`);
+      }
+    }
+    if (manifest.capsuleLabel !== undefined && !String(manifest.capsuleLabel || '').trim()) {
+      errors.push('extension.json 的 capsuleLabel 不能为空字符串');
     }
 
     if (!Array.isArray(manifest.capabilities)) {
@@ -179,7 +189,7 @@ function buildSummaryMarkdown(results) {
   const lines = [
     '### 🧩 插件市场 PR 规范与安全审查报告',
     '',
-    `> 控制台模块：${CONSOLE_MODULES.map((m) => `\`${m.id}\`(${m.label})`).join('、')}；未归类功能默认归入 \`operations\`(调试与运维)。`,
+    `> 控制台四大模块：${CONSOLE_MODULES.map((m) => `\`${m.id}\`(${m.label})`).join('、')}；未归类功能默认归入 \`ops\`(管理与运维)。`,
     '',
     '| 插件 ID | 名称 | 版本 | 归属模块 | 声明能力 | 检查结果 |',
     '|---|---|---|---|---|---|',
