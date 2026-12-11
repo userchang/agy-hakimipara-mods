@@ -1,8 +1,8 @@
 {
   "id": "fluidsynth-composer",
   "name": "FluidSynth · AI 编曲工坊",
-  "version": "1.0.0",
-  "description": "授权猫猫调用本机 FluidSynth MCP 进行多轨 MIDI 编曲并渲染音频，然后直接将成品发送到 QQ 群或私聊。",
+  "version": "1.1.0",
+  "description": "内置纯源码 FluidSynth MCP 服务与可视化一键环境初始化引导，自动从官方开源源获取引擎与 MIT 音色库，支持猫猫编曲后直接发送到 QQ 群或私聊。",
   "module": "daily",
   "capsuleId": "fluidsynth-composer",
   "capsuleLabel": "AI 编曲工坊",
@@ -12,7 +12,7 @@
   "api": 1,
   "minPluginVersion": "3.2.0",
   "requires": [],
-  "capabilities": ["external-mcp", "onebot", "filesystem"],
+  "capabilities": ["external-mcp", "onebot", "filesystem", "network", "plugin-config"],
   "externalMcp": ["fluidsynth"],
   "entry": "index.mjs"
 }
