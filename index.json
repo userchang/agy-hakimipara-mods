@@ -1,14 +1,50 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-10T15:57:11.206Z",
+  "generatedAt": "2026-12-11T14:01:26.107Z",
   "assetsBase": "https://github.com/userchang/agy-hakimipara-mods/releases/download/",
   "modules": [
+    {
+      "id": "fluidsynth-composer",
+      "name": "FluidSynth · AI 编曲工坊",
+      "version": "1.0.0",
+      "description": "授权猫猫调用本机 FluidSynth MCP 进行多轨 MIDI 编曲并渲染音频，然后直接将成品发送到 QQ 群或私聊。",
+      "module": "daily",
+      "capsuleId": "fluidsynth-composer",
+      "capsuleLabel": "AI 编曲工坊",
+      "tags": [
+        "编曲",
+        "音乐",
+        "MIDI",
+        "FluidSynth",
+        "MCP"
+      ],
+      "author": "HAKIMI☆PARA Community",
+      "license": "MIT",
+      "homepage": "https://github.com/userchang/agy-hakimipara-mods/tree/main/extensions/fluidsynth-composer",
+      "api": 1,
+      "minPluginVersion": "3.2.0",
+      "requires": [],
+      "capabilities": [
+        "external-mcp",
+        "onebot",
+        "filesystem"
+      ],
+      "externalMcp": [
+        "fluidsynth"
+      ],
+      "path": "fluidsynth-composer-v1.0.0/fluidsynth-composer-v1.0.0.zip",
+      "sha256": "2c02f5d8847f65152d21a916c7023c3b1638e5770c2cd21f94c5458d5c5889f5",
+      "sizeBytes": 6207,
+      "publishedAt": "2026-12-11"
+    },
     {
       "id": "live-keyword-watch",
       "name": "日常围观 · 关键词哨兵",
       "version": "1.0.0",
       "description": "围观群聊时自动统计关注关键词命中记录，不拦截正常聊天，支持控制台查看最近命中。",
-      "module": "live",
+      "module": "daily",
+      "capsuleId": "live",
+      "capsuleLabel": "实时围观",
       "tags": [
         "实时围观",
         "日常围观",
@@ -22,16 +58,18 @@
       "requires": [],
       "capabilities": [],
       "path": "live-keyword-watch-v1.0.0/live-keyword-watch-v1.0.0.zip",
-      "sha256": "b335d24cf7f95d265918a9d9c687a4ec7c8ea9de3f3d6857ef6efe59f72f6aab",
-      "sizeBytes": 2706,
-      "publishedAt": "2026-12-10"
+      "sha256": "c0f7722d253dfd0e87ed1bb1ed2b8519effa03d80b76d60a7707759886123c4a",
+      "sizeBytes": 2725,
+      "publishedAt": "2026-12-11"
     },
     {
       "id": "ops-ping-doctor",
       "name": "调试运维 · 回声诊断",
       "version": "1.0.0",
       "description": "提供 0-Token /ping 连通回声测试与运行耗时查看，适用于调试与运维验证扩展链路。",
-      "module": "operations",
+      "module": "ops",
+      "capsuleId": "operations",
+      "capsuleLabel": "调试与运维",
       "tags": [
         "调试",
         "运维",
@@ -45,16 +83,18 @@
       "requires": [],
       "capabilities": [],
       "path": "ops-ping-doctor-v1.0.0/ops-ping-doctor-v1.0.0.zip",
-      "sha256": "7dddbcff193e12f157f761adc46de29dc64deb5190aef362004c9ac1e57a9fcc",
-      "sizeBytes": 2101,
-      "publishedAt": "2026-12-10"
+      "sha256": "da65e71f2fc2e7cd7d4fb6117752e5c8936ec1eb7241daec941c49e60a4425b9",
+      "sizeBytes": 2119,
+      "publishedAt": "2026-12-11"
     },
     {
       "id": "overview-quick-notes",
       "name": "运行总览 · 快捷备忘",
       "version": "1.0.0",
       "description": "在聊天中通过 /memo 快速记事、查看与清空备忘，也可在控制台动作中一键预览。",
-      "module": "overview",
+      "module": "daily",
+      "capsuleId": "overview",
+      "capsuleLabel": "运行总览",
       "tags": [
         "总览",
         "备忘录",
@@ -68,16 +108,18 @@
       "requires": [],
       "capabilities": [],
       "path": "overview-quick-notes-v1.0.0/overview-quick-notes-v1.0.0.zip",
-      "sha256": "dc5ba5eb6400b659fdfe98e2ba26b764042b8560284a73c0a3d35745408cf95a",
-      "sizeBytes": 2575,
-      "publishedAt": "2026-12-10"
+      "sha256": "0938b88352808268ab0c0cb5fa84696a00267f598c2a97ed1b0c8964d24d9e56",
+      "sizeBytes": 2594,
+      "publishedAt": "2026-12-11"
     },
     {
       "id": "persona-fortune",
       "name": "猫猫形象 · 今日运势签",
       "version": "1.0.0",
       "description": "群友发送 /fortune 或 /今日运势 即可由猫猫抽一签，支持切换活泼/傲娇语气。",
-      "module": "persona",
+      "module": "daily",
+      "capsuleId": "persona",
+      "capsuleLabel": "猫猫形象",
       "tags": [
         "猫猫形象",
         "运势",
@@ -91,9 +133,9 @@
       "requires": [],
       "capabilities": [],
       "path": "persona-fortune-v1.0.0/persona-fortune-v1.0.0.zip",
-      "sha256": "b391a8c793f2983de85660b284fb4bec30757f71c3f6dd0898d7f12ad5bedb7a",
-      "sizeBytes": 2569,
-      "publishedAt": "2026-12-10"
+      "sha256": "3dd38f0fc34bb8e4462adef06d40fd83217a26e0c1b837c53844f57db186dd96",
+      "sizeBytes": 2587,
+      "publishedAt": "2026-12-11"
     }
   ],
   "revoked": []
