@@ -1,0 +1,15 @@
+* text=auto eol=lf
+*.zip binary
+*.tar.gz binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.sf2 binary
+*.mid binary
+*.midi binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
