@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "generatedAt": "2026-12-11T15:44:12.323Z",
+  "generatedAt": "2026-12-11T16:02:30.986Z",
   "assetsBase": "https://github.com/userchang/agy-hakimipara-mods/releases/download/",
   "modules": [
     {
       "id": "fluidsynth-composer",
       "name": "FluidSynth · AI 编曲工坊",
-      "version": "1.1.0",
-      "description": "内置纯源码 FluidSynth MCP 服务与可视化一键环境初始化引导，自动从官方开源源获取引擎与 MIT 音色库，支持猫猫编曲后直接发送到 QQ 群或私聊。",
+      "version": "1.2.0",
+      "description": "零控制台改码自包含编曲引擎：支持监听猫猫回复中的 [HAKIMI_SCORE] 乐谱自动编译 MIDI、调用本机 FluidSynth/FFmpeg 渲染，并经用户显式授权通过 OneBot HTTP 发回 QQ；同时提供 /编曲、/发曲 指令与可选桌面端 MCP 引导。",
       "module": "daily",
       "capsuleId": "fluidsynth-composer",
       "capsuleLabel": "AI 编曲工坊",
@@ -16,7 +16,7 @@
         "音乐",
         "MIDI",
         "FluidSynth",
-        "MCP"
+        "OneBot"
       ],
       "author": "HAKIMI☆PARA Community",
       "license": "MIT",
@@ -25,18 +25,14 @@
       "minPluginVersion": "3.2.0",
       "requires": [],
       "capabilities": [
-        "external-mcp",
-        "onebot",
+        "process",
         "filesystem",
         "network",
-        "plugin-config"
+        "onebot"
       ],
-      "externalMcp": [
-        "fluidsynth"
-      ],
-      "path": "fluidsynth-composer-v1.1.0/fluidsynth-composer-v1.1.0.zip",
-      "sha256": "21b8f19e736aeeeceaeada16d246ab7daf1c5a927374d9f66dcca5a688264ede",
-      "sizeBytes": 24934,
+      "path": "fluidsynth-composer-v1.2.0/fluidsynth-composer-v1.2.0.zip",
+      "sha256": "1e5c185ef7e8fdb2601f51aadfd507facc174aa46811784f1ebce4247e08ad9e",
+      "sizeBytes": 39007,
       "publishedAt": "2026-12-11"
     },
     {
