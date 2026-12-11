@@ -44,12 +44,19 @@ export async function buildCatalog({
     const modNorm = normalizeExtensionModule(m.module);
     const tag = `${m.id}-v${m.version}`;
 
+    const caps = normalizeCapabilities(m.capabilities);
+    const externalMcp = caps.includes('external-mcp') && Array.isArray(m.externalMcp)
+      ? m.externalMcp.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)
+      : [];
+
     modules.push({
       id: m.id,
       name: m.name,
       version: m.version,
       description: m.description,
       module: modNorm.module,
+      ...(m.capsuleId ? { capsuleId: String(m.capsuleId).trim() } : {}),
+      ...(m.capsuleLabel ? { capsuleLabel: String(m.capsuleLabel).trim() } : {}),
       tags: Array.isArray(m.tags) ? m.tags.slice(0, 10) : [],
       author: m.author,
       license: m.license || 'MIT',
@@ -57,7 +64,8 @@ export async function buildCatalog({
       api: Number(m.api ?? 1) || 1,
       minPluginVersion: String(m.minPluginVersion || '3.1.5'),
       requires: Array.isArray(m.requires) ? m.requires : [],
-      capabilities: normalizeCapabilities(m.capabilities),
+      capabilities: caps,
+      ...(externalMcp.length ? { externalMcp } : {}),
       path: `${tag}/${pkgInfo.zipName}`,
       sha256,
       sizeBytes: pkgInfo.sizeBytes,

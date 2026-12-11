@@ -93,6 +93,27 @@ export async function checkExtensionDir(extDir) {
         else if (!declaredCaps.includes(clean)) declaredCaps.push(clean);
       }
     }
+
+    const FORBIDDEN_EXTERNAL_MCP = new Set(['dsh', 'console']);
+    const MCP_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,48}$/i;
+    if (manifest.externalMcp !== undefined) {
+      if (!Array.isArray(manifest.externalMcp)) {
+        errors.push('extension.json 的 externalMcp 必须是字符串数组');
+      } else {
+        const cleanServers = manifest.externalMcp.map((s) => String(s || '').trim()).filter(Boolean);
+        if (cleanServers.length > 0 && !declaredCaps.includes('external-mcp')) {
+          errors.push('extension.json 声明了 externalMcp，但 capabilities 未包含 "external-mcp"');
+        }
+        for (const srv of cleanServers) {
+          if (!MCP_NAME_RE.test(srv) || FORBIDDEN_EXTERNAL_MCP.has(srv.toLowerCase())) {
+            errors.push(`extension.json 的 externalMcp 服务名无效或受保护: "${srv}"`);
+          }
+        }
+      }
+    }
+    if (declaredCaps.includes('external-mcp') && (!Array.isArray(manifest.externalMcp) || manifest.externalMcp.length === 0)) {
+      errors.push('extension.json 声明了 capabilities: "external-mcp"，但未列出允许的 externalMcp 服务名');
+    }
   }
 
   const declaredSet = new Set(declaredCaps);
